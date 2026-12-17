@@ -6,7 +6,6 @@ export default {
     extend: {
       colors: {
         page: 'rgb(var(--bg-page) / <alpha-value>)',
-        sidebar: 'rgb(var(--bg-sidebar) / <alpha-value>)',
         panel: 'rgb(var(--bg-panel) / <alpha-value>)',
         'panel-elevated': 'rgb(var(--bg-elevated) / <alpha-value>)',
         border: 'rgb(var(--border-hairline) / <alpha-value>)',
@@ -26,7 +25,7 @@ export default {
       },
       fontFamily: {
         sans: [
-          '"Plus Jakarta Sans"',
+          '"Inter Variable"',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
@@ -34,7 +33,6 @@ export default {
           'sans-serif',
         ],
         mono: [
-          '"JetBrains Mono"',
           'ui-monospace',
           'SFMono-Regular',
           'Menlo',

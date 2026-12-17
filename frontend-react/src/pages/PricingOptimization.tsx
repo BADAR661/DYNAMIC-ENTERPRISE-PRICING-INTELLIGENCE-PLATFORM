@@ -1,3 +1,4 @@
+import { ProductPicker } from '../components/Picker';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -44,11 +45,13 @@ function formatTimeHHMM(date: Date): string {
 export function PricingOptimization() {
   const { setIsConnected, markUpdated, refreshTick } = useConnection();
   const { notify } = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryProduct = searchParams.get('product') || '';
 
   const [products, setProducts] = useState<ProductItem[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState<string>(queryProduct);
+  const selectedProduct = products.find((p) => p.product_id === queryProduct) ?? products[0];
+  const selectedProductId = selectedProduct?.product_id ?? '';
+  const currentPrice = selectedProduct?.current_price;
   const [strategy, setStrategy] = useState<PricingStrategy>('discount');
   const [basePrice, setBasePrice] = useState<string>('1000.00');
   const [expectedQty, setExpectedQty] = useState<string>('120');
@@ -74,18 +77,7 @@ export function PricingOptimization() {
     setLoadingProducts(true);
     try {
       const res = await api.getProducts();
-      const list = res.products ?? [];
-      setProducts(list);
-      if (list.length > 0) {
-        const target =
-          list.find((p) => p.product_id === (queryProduct || selectedProductId)) ||
-          list[0];
-        if (!selectedProductId || (queryProduct && queryProduct !== selectedProductId)) {
-          setSelectedProductId(target.product_id);
-          setBasePrice(target.current_price.toFixed(2));
-          setCostPerUnit((target.current_price * 0.65).toFixed(2));
-        }
-      }
+      setProducts(res.products ?? []);
       setUnreachable(false);
       setIsConnected(true);
       markUpdated();
@@ -97,29 +89,30 @@ export function PricingOptimization() {
     } finally {
       setLoadingProducts(false);
     }
-  }, [markUpdated, selectedProductId, setIsConnected]);
+  }, [markUpdated, setIsConnected]);
 
   useEffect(() => {
     loadProducts();
   }, [loadProducts, refreshTick]);
 
-  const selectedProduct = products.find(
-    (p) => p.product_id === selectedProductId
-  );
+  useEffect(() => {
+    if (currentPrice == null) return;
+    setBasePrice(currentPrice.toFixed(2));
+    setCostPerUnit((currentPrice * 0.65).toFixed(2));
+    setResult(null);
+    setHistory([]);
+    setErrorMsg(null);
+  }, [selectedProductId, currentPrice]);
 
   const handleProductChange = (productId: string) => {
-    setSelectedProductId(productId);
-    const prod = products.find((p) => p.product_id === productId);
-    if (prod) {
-      setBasePrice(prod.current_price.toFixed(2));
-      setCostPerUnit((prod.current_price * 0.65).toFixed(2));
-    }
+    const params = new URLSearchParams(searchParams);
+    params.set('product', productId);
+    setSearchParams(params, { replace: true });
   };
 
   const handleReset = () => {
     const prod = selectedProduct || products[0];
     if (prod) {
-      setSelectedProductId(prod.product_id);
       setBasePrice(prod.current_price.toFixed(2));
       setCostPerUnit((prod.current_price * 0.65).toFixed(2));
     } else {
@@ -204,9 +197,6 @@ export function PricingOptimization() {
     return (
       <div className="space-y-6">
         <header>
-          <h1 className="text-[24px] leading-[32px] font-semibold text-ink tracking-[-0.01em]">
-            Pricing Optimization
-          </h1>
           <p className="mt-1 text-[14px] leading-[20px] text-ink-2">
             Test a pricing strategy and see its effect on revenue and profit.
           </p>
@@ -254,19 +244,13 @@ export function PricingOptimization() {
             >
               Product
             </label>
-            <select
+            <ProductPicker
               id="opt-product"
+              products={products}
               value={selectedProductId}
-              onChange={(e) => handleProductChange(e.target.value)}
-              disabled={loadingProducts || products.length === 0}
-              className="w-full h-10 px-3 rounded bg-panel border border-input-border text-[14px] text-ink"
-            >
-              {products.map((p) => (
-                <option key={p.product_id} value={p.product_id}>
-                  {p.product_id} - {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={handleProductChange}
+              disabled={loadingProducts || running}
+            />
             <p className="mt-1 text-[12px] leading-[16px] text-ink-2">
               {selectedProduct
                 ? `${selectedProduct.category}, current price ${formatMoney(

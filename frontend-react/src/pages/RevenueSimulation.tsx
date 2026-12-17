@@ -85,9 +85,6 @@ export function RevenueSimulation() {
     return (
       <div className="space-y-6">
         <header>
-          <h1 className="text-[24px] leading-[32px] font-semibold text-ink tracking-[-0.01em]">
-            Revenue Simulation
-          </h1>
           <p className="mt-1 text-[14px] leading-[20px] text-ink-2">
             Check revenue, cost and profit for a price and quantity.
           </p>
@@ -217,7 +214,7 @@ export function RevenueSimulation() {
       </form>
 
       {/* Results Band */}
-      <section className="bg-panel border border-border rounded grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
+      <section className="simulation-results bg-panel border border-border rounded grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
         <div className="p-5">
           <div className="text-[12px] leading-[16px] text-ink-2">Revenue</div>
           <div className="mt-1 text-[28px] leading-[32px] font-medium text-ink tabular-nums">
@@ -339,7 +336,7 @@ export function RevenueSimulation() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[13px]">
+            <table className="simulation-table w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr className="h-9 border-y border-border">
                   <th className="pl-6 pr-2 caption-tracking text-ink-3">

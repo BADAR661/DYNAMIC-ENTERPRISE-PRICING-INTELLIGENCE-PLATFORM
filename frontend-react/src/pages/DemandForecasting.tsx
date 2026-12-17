@@ -1,3 +1,6 @@
+import { Picker, ProductPicker } from '../components/Picker';
+import { TrendPlot } from '../components/dashboard/TrendPlot';
+import { number } from '../components/dashboard/format';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
@@ -11,10 +14,10 @@ import type {
   ProductItem,
 } from '../types/api';
 
-const MODEL_OPTIONS: { id: ForecastModelType; label: string }[] = [
-  { id: 'xgboost', label: 'XGBoost' },
-  { id: 'deep', label: 'Deep Learning (MLP)' },
-  { id: 'ensemble', label: 'Ensemble (50/50)' },
+const MODEL_OPTIONS: { id: ForecastModelType; label: string; short: string }[] = [
+  { id: 'xgboost', label: 'XGBoost', short: 'XGBoost' },
+  { id: 'deep', label: 'Deep Learning (MLP)', short: 'Deep learning' },
+  { id: 'ensemble', label: 'Ensemble (50/50)', short: 'Ensemble' },
 ];
 
 const FEATURE_ORDER = [
@@ -54,26 +57,17 @@ function formatShortDate(iso: string | undefined): string {
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
-function formatAxisDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return `${d.getDate()} ${months[d.getMonth()]}`;
-}
-
 export function DemandForecasting() {
   const { setIsConnected, markUpdated, refreshTick } = useConnection();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryProduct = searchParams.get('product') || '';
 
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>(queryProduct);
   const [selectedModel, setSelectedModel] = useState<ForecastModelType>('xgboost');
   const [horizonDays, setHorizonDays] = useState<number>(7);
-  const [historyWindow, setHistoryWindow] = useState<7 | 14 | 30>(14);
+  const [historyWindow, setHistoryWindow] = useState('14');
+  const [resultModel, setResultModel] = useState<ForecastModelType>('xgboost');
 
   const [forecast, setForecast] = useState<ForecastResponse | null>(null);
   const [compare, setCompare] = useState<ForecastCompareResponse | null>(null);
@@ -116,6 +110,7 @@ export function DemandForecasting() {
         ]);
 
         setForecast(fcRes);
+        setResultModel(model);
         setCompare(cmpRes);
         setUnreachable(false);
         setIsConnected(true);
@@ -148,7 +143,14 @@ export function DemandForecasting() {
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProductId) return;
-    loadForecastData(selectedProductId, horizonDays, selectedModel);
+    if (queryProduct === selectedProductId) {
+      loadForecastData(selectedProductId, horizonDays, selectedModel);
+      return;
+    }
+    // The query change also triggers a forecast, so request it only once.
+    const params = new URLSearchParams(searchParams);
+    params.set('product', selectedProductId);
+    setSearchParams(params, { replace: true });
   };
 
   const unavailableMap = compare?.unavailable_models ?? {
@@ -159,14 +161,12 @@ export function DemandForecasting() {
   const selectedProduct = products.find(
     (p) => p.product_id === selectedProductId
   );
-  const activeModelLabel =
-    MODEL_OPTIONS.find((m) => m.id === selectedModel)?.label ?? 'XGBoost';
-
-  const actualRows = (compare?.predictions ?? []).slice(-historyWindow);
-  const actualValues = actualRows.map((r) => r.actual);
-  const predictedVal = forecast?.predicted_demand ?? 0;
-  const allVals = [...actualValues, predictedVal, 10];
-  const yMax = Math.max(40, Math.ceil(Math.max(...allVals) / 10) * 10);
+  const activeModel = MODEL_OPTIONS.find((m) => m.id === resultModel)!;
+  const observations = (compare?.predictions ?? []).slice(-Number(historyWindow));
+  const chartSeries = [
+    { name: 'Actual units', color: 'var(--series-revenue)', values: observations.map((row) => row.actual) },
+    { name: activeModel.short, color: 'var(--series-recommended_revenue)', values: observations.map((row) => row.predictions[resultModel]) },
+  ];
 
   const featureEntries = FEATURE_ORDER.filter(
     (k) => forecast?.feature_values && k in forecast.feature_values
@@ -182,9 +182,6 @@ export function DemandForecasting() {
     return (
       <div className="space-y-6">
         <header>
-          <h1 className="text-[24px] leading-[32px] font-semibold text-ink tracking-[-0.02em]">
-            Demand Forecasting
-          </h1>
           <p className="mt-1 text-[14px] leading-[20px] text-ink-2">
             Forecast units sold for a product and compare forecasting models.
           </p>
@@ -236,7 +233,7 @@ export function DemandForecasting() {
                         : m.label
                     }
                     onClick={() => setSelectedModel(m.id)}
-                    className={`px-2 text-[12px] font-medium truncate transition-colors ${
+                    className={`px-0.5 text-[12px] font-medium leading-tight transition-colors ${
                       isSelected
                         ? loading
                           ? 'bg-accent/70 text-white'
@@ -246,7 +243,7 @@ export function DemandForecasting() {
                         : 'bg-panel text-ink hover:bg-panel-elevated'
                     }`}
                   >
-                    {m.label}
+                    {m.short}
                   </button>
                 );
               })}
@@ -261,21 +258,13 @@ export function DemandForecasting() {
             >
               Product
             </label>
-            <select
+            <ProductPicker
               id="fc-product"
+              products={products}
               value={selectedProductId}
-              disabled={loading || products.length === 0}
-              onChange={(e) => setSelectedProductId(e.target.value)}
-              className={`w-full h-10 px-3 rounded border border-input-border text-[14px] ${
-                loading ? 'bg-page text-ink-3' : 'bg-panel text-ink'
-              }`}
-            >
-              {products.map((p) => (
-                <option key={p.product_id} value={p.product_id}>
-                  {p.product_id} - {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedProductId}
+              disabled={loading}
+            />
           </div>
 
           {/* Group 3: Forecast horizon */}
@@ -365,7 +354,7 @@ export function DemandForecasting() {
               ))}
               <div className="absolute inset-0 flex items-center justify-center">
                 <span className="text-[14px] text-ink-2 bg-skeleton px-3 py-1 rounded">
-                  Running {activeModelLabel} for{' '}
+                  Running {MODEL_OPTIONS.find((item) => item.id === selectedModel)?.label} for{' '}
                   {selectedProduct?.name ?? 'selected product'}...
                 </span>
               </div>
@@ -413,7 +402,7 @@ export function DemandForecasting() {
               <p className="mt-0.5 font-mono text-[12px] text-ink-2">
                 {forecast?.product_id ?? selectedProductId} -{' '}
                 {forecast?.category ?? selectedProduct?.category ?? '—'} -{' '}
-                {activeModelLabel}
+                {activeModel.label}
               </p>
             </div>
 
@@ -421,7 +410,7 @@ export function DemandForecasting() {
               <div>
                 <div className="text-[12px] text-ink-2">Predicted demand</div>
                 <div className="mt-1 text-[28px] leading-[32px] font-semibold tracking-[-0.02em] text-accent tabular-nums">
-                  {forecast?.predicted_demand ?? 0} units
+                  {forecast?.predicted_demand == null ? '—' : `${forecast.predicted_demand} units`}
                 </div>
               </div>
               <div className="sm:pl-4">
@@ -433,7 +422,7 @@ export function DemandForecasting() {
               <div className="sm:pl-4">
                 <div className="text-[12px] text-ink-2">Horizon</div>
                 <div className="mt-1 text-[16px] leading-[24px] font-semibold text-ink tabular-nums">
-                  {forecast?.days_ahead ?? horizonDays} days
+                  {forecast?.days_ahead ?? horizonDays} {(forecast?.days_ahead ?? horizonDays) === 1 ? 'day' : 'days'}
                 </div>
               </div>
               <div className="sm:pl-4">
@@ -446,49 +435,36 @@ export function DemandForecasting() {
               </div>
             </div>
 
-            {/* Interactive Chart with 7D / 14D / 30D Window Switcher */}
             <div className="mt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-[14px] leading-[20px] font-semibold text-ink">
-                    Recent demand and forecast
-                  </h3>
-                  <span className="text-[12px] text-ink-2">
-                    Hover any point for exact daily actuals and forecast details
-                  </span>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="History window"
-                  className="inline-flex rounded border border-input-border overflow-hidden divide-x divide-input-border"
-                >
-                  {([7, 14, 30] as const).map((win) => (
-                    <button
-                      key={win}
-                      type="button"
-                      onClick={() => setHistoryWindow(win)}
-                      className={`px-2.5 h-7 text-[11px] font-medium tabular-nums transition-colors ${
-                        historyWindow === win
-                          ? 'bg-accent text-white'
-                          : 'bg-page text-ink-2 hover:text-ink'
-                      }`}
-                    >
-                      {win}D
-                    </button>
-                  ))}
-                </div>
+                <h3 className="font-semibold">Model fit across the catalog</h3>
+                <Picker label="History window" className="compact-picker" value={historyWindow}
+                  onChange={setHistoryWindow} options={['7', '14', '30'].map((value) => ({
+                    value, label: `Last ${value} sales`,
+                  }))} />
               </div>
-
-              <div className="mt-4">
-                <ForecastSvgChart
-                  actualRows={actualRows}
-                  predictedDemand={predictedVal}
-                  forecastDate={forecast?.forecast_date ?? ''}
-                  yMax={yMax}
-                  modelLabel={activeModelLabel}
-                />
-              </div>
+              {observations.length && compare?.models?.[resultModel] ? (
+                <>
+                  <div className="dashboard-legend">
+                    {chartSeries.map(({ name, color }) => (
+                      <span key={name}><i style={{ background: color }} />{name}</span>
+                    ))}
+                  </div>
+                  <TrendPlot
+                    key={historyWindow + resultModel}
+                    label="Actual and predicted units per sale"
+                    rows={observations.map((row) => ({
+                      label: row.product_id,
+                      date: `${formatShortDate(row.sale_date)} · ${row.product_id}`,
+                    }))}
+                    series={chartSeries}
+                    bars
+                    labelWidth={54}
+                    format={number.format}
+                    tickFormat={number.format}
+                  />
+                </>
+              ) : <p className="dashboard-empty-note">No comparison available for this model.</p>}
             </div>
           </section>
 
@@ -501,7 +477,7 @@ export function DemandForecasting() {
                 </h2>
               </div>
 
-              <table className="w-full text-left border-collapse text-[13px]">
+              <table className="model-comparison w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="h-9 border-y border-border">
                     <th className="pl-6 pr-2 caption-tracking text-ink-3">
@@ -528,7 +504,8 @@ export function DemandForecasting() {
                         className="h-[52px] hover:bg-panel-elevated/60 transition-colors"
                       >
                         <td className="pl-6 pr-2 font-medium text-ink">
-                          {m.label}
+                          <span className="hidden sm:inline">{m.label}</span>
+                          <span className="sm:hidden">{m.short}</span>
                         </td>
                         <td className="px-2 text-right tabular-nums text-ink">
                           {stats ? stats.mae.toFixed(2) : '-'}
@@ -618,301 +595,6 @@ export function DemandForecasting() {
               </table>
             </section>
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ForecastSvgChart({
-  actualRows,
-  predictedDemand,
-  forecastDate,
-  yMax,
-  modelLabel,
-}: {
-  actualRows: { sale_date: string; actual: number; product_id?: string }[];
-  predictedDemand: number;
-  forecastDate: string;
-  yMax: number;
-  modelLabel: string;
-}) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-
-  const width = 536;
-  const height = 280;
-  const padLeft = 36;
-  const padRight = 24;
-  const padTop = 20;
-  const padBottom = 32;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const yTicks = [
-    0,
-    Math.round(yMax * 0.25),
-    Math.round(yMax * 0.5),
-    Math.round(yMax * 0.75),
-    yMax,
-  ];
-
-  const totalPoints = Math.max(actualRows.length + 1, 2);
-  const xForIndex = (idx: number) =>
-    padLeft + (idx / (totalPoints - 1)) * plotW;
-  const yForVal = (val: number) =>
-    padTop + plotH - Math.min(1, Math.max(0, val / yMax)) * plotH;
-
-  const actualPoints = actualRows.map((row, idx) => ({
-    x: xForIndex(idx),
-    y: yForVal(row.actual),
-    val: row.actual,
-    label: formatAxisDate(row.sale_date),
-    isForecast: false,
-    productId: row.product_id,
-  }));
-
-  const lastActual = actualPoints[actualPoints.length - 1] ?? {
-    x: padLeft + plotW * 0.7,
-    y: yForVal(predictedDemand),
-    val: predictedDemand,
-    label: 'Today',
-    isForecast: false,
-  };
-
-  const forecastX = xForIndex(totalPoints - 1);
-  const forecastY = yForVal(predictedDemand);
-
-  const allNodes = [
-    ...actualPoints,
-    {
-      x: forecastX,
-      y: forecastY,
-      val: predictedDemand,
-      label: forecastDate ? formatAxisDate(forecastDate) : 'Forecast',
-      isForecast: true,
-      productId: modelLabel,
-    },
-  ];
-
-  const bandMargin = Math.max(4, predictedDemand * 0.35);
-  const bandTopY = yForVal(predictedDemand + bandMargin);
-  const bandBottomY = yForVal(Math.max(0, predictedDemand - bandMargin));
-
-  const polylineStr = actualPoints.map((p) => `${p.x},${p.y}`).join(' ');
-  const activeNode = hoveredIdx !== null ? allNodes[hoveredIdx] : null;
-
-  return (
-    <div className="relative">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto overflow-visible select-none"
-        role="img"
-        aria-label="Recent demand and forecast chart"
-        onMouseLeave={() => setHoveredIdx(null)}
-      >
-        {/* Horizontal gridlines */}
-        {yTicks.map((tick) => {
-          const y = yForVal(tick);
-          return (
-            <g key={tick}>
-              <line
-                x1={padLeft}
-                y1={y}
-                x2={width - padRight}
-                y2={y}
-                className="stroke-gridline"
-                strokeWidth={1}
-              />
-              <text
-                x={padLeft - 8}
-                y={y + 4}
-                textAnchor="end"
-                className="fill-ink-3"
-                fontSize="11"
-              >
-                {tick}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Uncertainty band */}
-        <polygon
-          points={`${lastActual.x},${lastActual.y} ${forecastX},${bandTopY} ${forecastX},${bandBottomY}`}
-          className="fill-accent"
-          fillOpacity={0.12}
-        />
-
-        {/* Today vertical dotted line */}
-        <line
-          x1={lastActual.x}
-          y1={padTop}
-          x2={lastActual.x}
-          y2={padTop + plotH}
-          className="stroke-ink-3"
-          strokeWidth={1}
-          strokeDasharray="3 3"
-        />
-        <text
-          x={lastActual.x}
-          y={padTop - 6}
-          textAnchor="middle"
-          className="fill-ink-2"
-          fontSize="11"
-        >
-          Today
-        </text>
-
-        {/* Crosshair on hover */}
-        {activeNode && (
-          <line
-            x1={activeNode.x}
-            y1={padTop}
-            x2={activeNode.x}
-            y2={padTop + plotH}
-            className="stroke-ink-2"
-            strokeWidth={1}
-          />
-        )}
-
-        {/* Actual demand 2px line */}
-        {actualPoints.length > 1 && (
-          <polyline
-            fill="none"
-            className="stroke-ink"
-            strokeWidth={2}
-            points={polylineStr}
-          />
-        )}
-
-        {/* Forecast dashed green line */}
-        <line
-          x1={lastActual.x}
-          y1={lastActual.y}
-          x2={forecastX}
-          y2={forecastY}
-          className="stroke-accent"
-          strokeWidth={2}
-          strokeDasharray="5 4"
-        />
-
-        {/* Interactive nodes */}
-        {allNodes.map((node, idx) => {
-          const isHovered = hoveredIdx === idx;
-          return (
-            <g key={idx}>
-              <circle
-                cx={node.x}
-                cy={node.y}
-                r={isHovered ? 5.5 : node.isForecast ? 4.5 : 2.5}
-                className={
-                  node.isForecast
-                    ? 'fill-accent'
-                    : isHovered
-                    ? 'fill-ink'
-                    : 'fill-ink/70'
-                }
-              />
-              {/* Wide invisible hover hit-target */}
-              <rect
-                x={node.x - plotW / (totalPoints * 2)}
-                y={padTop}
-                width={plotW / totalPoints}
-                height={plotH}
-                fill="transparent"
-                className="cursor-crosshair"
-                onMouseEnter={() => setHoveredIdx(idx)}
-              />
-            </g>
-          );
-        })}
-
-        {/* Direct labels */}
-        {actualPoints.length > 0 && (
-          <text
-            x={actualPoints[Math.floor(actualPoints.length / 2)].x}
-            y={Math.max(
-              padTop + 12,
-              actualPoints[Math.floor(actualPoints.length / 2)].y - 10
-            )}
-            className="fill-ink"
-            fontSize="12"
-            fontWeight={500}
-          >
-            Actual
-          </text>
-        )}
-        <text
-          x={forecastX - 6}
-          y={Math.max(padTop + 12, forecastY - 10)}
-          textAnchor="end"
-          className="fill-accent"
-          fontSize="12"
-          fontWeight={600}
-        >
-          Forecast {predictedDemand}
-        </text>
-
-        {/* X-axis labels */}
-        {actualPoints.length > 0 && (
-          <>
-            <text
-              x={actualPoints[0].x}
-              y={height - 8}
-              textAnchor="start"
-              className="fill-ink-3"
-              fontSize="11"
-            >
-              {actualPoints[0].label}
-            </text>
-            <text
-              x={lastActual.x}
-              y={height - 8}
-              textAnchor="middle"
-              className="fill-ink-3"
-              fontSize="11"
-            >
-              {lastActual.label}
-            </text>
-          </>
-        )}
-        {forecastDate && (
-          <text
-            x={forecastX}
-            y={height - 8}
-            textAnchor="end"
-            className="fill-accent"
-            fontSize="11"
-            fontWeight={500}
-          >
-            {formatAxisDate(forecastDate)}
-          </text>
-        )}
-      </svg>
-
-      {/* Smart Floating Tooltip */}
-      {activeNode && (
-        <div
-          className="pointer-events-none absolute top-2 right-2 bg-panel border border-border rounded px-3 py-2 shadow-popover text-[12px] min-w-[156px]"
-        >
-          <div className="font-medium text-ink flex items-center justify-between gap-3">
-            <span>{activeNode.label}</span>
-            <span
-              className={`text-[10px] uppercase tracking-wider font-semibold ${
-                activeNode.isForecast ? 'text-accent' : 'text-ink-3'
-              }`}
-            >
-              {activeNode.isForecast ? 'Forecast' : 'Actual'}
-            </span>
-          </div>
-          <div className="mt-1 text-[14px] font-semibold text-ink tabular-nums">
-            {activeNode.val} units
-          </div>
-          {activeNode.productId && (
-            <div className="mt-0.5 font-mono text-[11px] text-ink-2">
-              {activeNode.productId}
-            </div>
-          )}
         </div>
       )}
     </div>

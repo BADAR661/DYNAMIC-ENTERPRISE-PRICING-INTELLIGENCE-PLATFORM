@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowDownRight, ArrowUpRight, CalendarDays, ChevronDown, CircleDollarSign, Database, Layers3, Package, Tag, TrendingUp,
+  ArrowDownRight, ArrowUpRight, CalendarDays, ChevronDown, Layers3,
 } from 'lucide-react';
+import revenueArt from '../assets/revenue.webp';
+import unitsArt from '../assets/units.webp';
+import priceArt from '../assets/price.webp';
+import impactArt from '../assets/impact.webp';
+import { Picker, ProductPicker } from '../components/Picker';
 import { api, ApiHttpError } from '../api/client';
 import { ApiUnreachablePanel } from '../components/ApiUnreachablePanel';
 import { RevenueBuildUp, RevenueTrend } from '../components/dashboard/RevenueCharts';
@@ -22,71 +27,70 @@ function Change({ current, previous }: { current: number; previous?: number }) {
   return (
     <>
       <span className={`metric-change ${change < 0 ? 'decline' : ''}`}>
-        <Arrow size={12} strokeWidth={2.2} aria-hidden="true" /> {signedPercent.format(change)}
+        {change !== 0 && <span className="sr-only">{change < 0 ? 'Down ' : 'Up '}</span>}
+        {change !== 0 && <Arrow size={13} strokeWidth={2.4} aria-hidden />}
+        {percent.format(Math.abs(change))}
       </span>
-      <span>vs. previous period</span>
+      <span>vs. prior period</span>
     </>
   );
 }
 
-function MetricCard({ label, icon, value, detail, history, to }: {
+interface MetricProps {
   label: string;
-  icon: ReactNode;
+  artwork: string;
   value: string;
-  detail?: ReactNode;
-  history: number[];
+  detail: ReactNode;
   to: string;
-}) {
-  const largest = Math.max(1, ...history.map(Math.abs));
+}
+
+function MetricCard({ label, artwork, value, detail, to }: MetricProps) {
   return (
     <section className="dashboard-panel dashboard-metric" aria-label={label}>
-      <div className="metric-header">
-        <div><span className="metric-icon">{icon}</span><h2>{label}</h2></div>
-        <Link className="metric-link" to={to} aria-label={`Explore ${label.toLowerCase()}`}><ArrowUpRight size={15} /></Link>
-      </div>
-      <div className="metric-bottom">
-        <div>
-          <strong>{value}</strong>
-          <div className="metric-detail">{detail}</div>
-        </div>
-        <div className="metric-spark" aria-hidden="true">
-          {history.map((value, index) => <span key={index} style={{ height: `${Math.max(6, Math.abs(value) / largest * 100)}%` }} />)}
-        </div>
-      </div>
+      <h2>
+        <Link to={to}>{label}<ArrowUpRight size={14} aria-hidden /></Link>
+      </h2>
+      <strong>{value}</strong>
+      <div className="metric-detail">{detail}</div>
+      <img className="metric-art" src={artwork} alt="" />
     </section>
   );
 }
 
-function ForecastPerformance({ comparison, pending }: { comparison: ForecastCompareResponse | null; pending: boolean }) {
+function ForecastPerformance({ comparison, pending, to }: { comparison: ForecastCompareResponse | null; pending: boolean; to: string }) {
+  const [metric, setMetric] = useState<'mae' | 'wape'>('wape');
   const models = Object.entries(MODEL_NAMES).map(([id, label]) => ({
     label,
-    wape: comparison?.models?.[id]?.wape,
-  }));
-  const primary = models.find(({ wape }) => wape != null);
+    error: comparison?.models?.[id]?.[metric],
+  })).sort((a, b) => (a.error ?? Infinity) - (b.error ?? Infinity));
+  const maximum = Math.max(metric === 'wape' ? 1 : 0, ...models.map(({ error }) => error ?? 0));
+  const format = (value: number) => metric === 'wape' ? percent.format(value) : value.toFixed(2);
+
   return (
     <section className="dashboard-panel forecast-panel" aria-labelledby="performance-heading">
       <div className="dashboard-panel-header">
-        <div>
-          <h2 id="performance-heading">Forecast performance</h2>
-          <p>{comparison?.rows_evaluated ? `Latest ${comparison.rows_evaluated} catalog observations` : 'Catalog model backtest'}</p>
-        </div>
-        <Link to="/forecast" className="metric-link" aria-label="Open demand forecasting"><ArrowUpRight size={15} /></Link>
+        <h2 id="performance-heading"><Link to={to}>Forecast performance <ArrowUpRight size={16} /></Link></h2>
+        <Picker label="Forecast error metric" className="compact-picker" value={metric} onChange={setMetric}
+          options={[
+            { value: 'wape', label: 'WAPE', detail: 'Weighted percentage error' },
+            { value: 'mae', label: 'MAE', detail: 'Mean absolute error' },
+          ]} />
       </div>
-      {primary?.wape != null ? (
-        <div className="model-performance">
-          <div className="model-primary">
-            <strong>{percent.format(primary.wape)}</strong>
-            <span>{primary.label} weighted<br /> forecast error</span>
-          </div>
-          <div className="model-bars" aria-label="Weighted absolute percentage error by model. Lower is better.">
-            {models.map(({ label, wape }) => (
+      {models.some(({ error }) => error != null) ? (
+        <>
+          <p className="panel-note">Last {comparison?.rows_evaluated} catalog observations · Lower is better</p>
+          <div className="model-bars" aria-label={metric === 'wape' ? 'Weighted absolute percentage error' : 'Mean absolute error'}>
+            {models.map(({ label, error }) => (
               <div className="model-score" key={label}>
-                <div><span>{label}</span><strong>{wape == null ? '—' : percent.format(wape)}</strong></div>
-                <div className="model-track"><span style={{ width: `${Math.min(100, (wape ?? 0) * 100)}%` }} /></div>
+                <span>{label}</span>
+                <div className="model-track">
+                  <span style={{ width: `${maximum ? (error ?? 0) / maximum * 100 : 0}%` }} />
+                </div>
+                <strong>{error == null ? '—' : format(error)}</strong>
               </div>
             ))}
           </div>
-        </div>
+        </>
       ) : <p className="dashboard-empty-note">{pending ? 'Evaluating forecasts…' : 'Forecast error is unavailable.'}</p>}
     </section>
   );
@@ -166,6 +170,7 @@ export function ExecutiveDashboard() {
     setShowCustom(false);
   }
 
+  const productRoute = (route: string) => product ? `${route}?product=${encodeURIComponent(product)}` : route;
   const totals = overview?.totals;
   const previous = overview?.previous;
   const opportunity = totals ? totals.recommended_revenue - totals.revenue : 0;
@@ -176,37 +181,32 @@ export function ExecutiveDashboard() {
       <div className="overview-heading">
         <div>
           <h1>Pricing overview</h1>
-          <p>{period ?? 'Sales and pricing performance'} {period && <><span className="overview-heading-divider" /> <span>Historical sales</span></>}</p>
+          <p>
+            {period ?? 'Sales and pricing performance'}
+            {dates && !showCustom && <button type="button" className="edit-dates" onClick={() => setShowCustom(true)}>Edit dates</button>}
+          </p>
         </div>
         <div className="dashboard-filters">
-          <label className="dashboard-select">
-            <Package size={15} aria-hidden="true" />
-            <select aria-label="Product" value={product} onChange={(event) => setProduct(event.target.value)}>
-              <option value="">All products</option>
-              {products.map((item) => <option value={item.product_id} key={item.product_id}>{item.name}</option>)}
-            </select>
-            <ChevronDown size={13} aria-hidden="true" />
-          </label>
-          <label className="dashboard-select">
-            <CalendarDays size={16} aria-hidden="true" />
-            <select aria-label="Sales period" value={showCustom || dates ? 'custom' : months} onChange={(event) => {
-              if (event.target.value === 'custom') {
-                setShowCustom(true);
-              } else {
-                setShowCustom(false);
-                setRangeError('');
+          <ProductPicker value={product} onChange={setProduct} products={products} includeAll />
+          <Picker
+            label="Sales period"
+            icon={<CalendarDays size={16} aria-hidden />}
+            value={showCustom || dates ? 'custom' : String(months)}
+            options={[
+              { value: '3', label: 'Last 3 months' },
+              { value: '6', label: 'Last 6 months' },
+              { value: '12', label: 'Last 12 months' },
+              { value: 'custom', label: 'Custom range' },
+            ]}
+            onChange={(period) => {
+              setRangeError('');
+              setShowCustom(period === 'custom');
+              if (period !== 'custom') {
                 setDates(undefined);
-                setMonths(Number(event.target.value));
+                setMonths(Number(period));
               }
-            }}>
-              <option value={3}>Last 3 months</option>
-              <option value={6}>Last 6 months</option>
-              <option value={12}>Last 12 months</option>
-              <option value="custom">Custom range</option>
-            </select>
-            <ChevronDown size={13} aria-hidden="true" />
-          </label>
-          {dates && !showCustom && <button type="button" className="text-accent px-1" onClick={() => setShowCustom(true)}>Edit dates</button>}
+            }}
+          />
         </div>
       </div>
 
@@ -227,40 +227,36 @@ export function ExecutiveDashboard() {
       ) : overview && totals ? (
         <div className="overview-content" aria-busy={loading}>
           <div className="dashboard-metrics" aria-label="Sales metrics">
-            <MetricCard label="Sales revenue" icon={<CircleDollarSign size={16} />} value={compactMoney.format(totals.revenue)} to="/simulation"
-              detail={<Change current={totals.revenue} previous={previous?.revenue} />}
-              history={overview.monthly.map((item) => item.revenue)} />
-            <MetricCard label="Units sold" icon={<Package size={16} />} value={number.format(totals.units)} to="/forecast"
-              detail={<Change current={totals.units} previous={previous?.units} />}
-              history={overview.monthly.map((item) => item.units)} />
-            <MetricCard label="Avg. selling price" icon={<Tag size={16} />} value={price.format(totals.average_price)} to="/pricing"
-              detail={<Change current={totals.average_price} previous={previous?.average_price} />}
-              history={overview.monthly.map((item) => item.average_price)} />
-            <MetricCard label="Price impact" icon={<TrendingUp size={16} />} value={compactMoney.format(opportunity)} to="/pricing"
-              detail={<>{totals.revenue > 0 && <span className={`metric-change ${opportunity < 0 ? 'decline' : ''}`}>{signedPercent.format(opportunity / totals.revenue)}</span>} <span>at recommended prices</span></>}
-              history={overview.monthly.map((item) => item.recommended_revenue - item.revenue)} />
+            <MetricCard label="Sales revenue" artwork={revenueArt}
+              value={compactMoney.format(totals.revenue)} to="/simulation"
+              detail={<Change current={totals.revenue} previous={previous?.revenue} />} />
+            <MetricCard label="Units sold" artwork={unitsArt}
+              value={number.format(totals.units)} to={productRoute('/forecast')}
+              detail={<Change current={totals.units} previous={previous?.units} />} />
+            <MetricCard label="Avg. selling price" artwork={priceArt}
+              value={totals.units ? price.format(totals.average_price) : '—'} to={productRoute('/pricing')}
+              detail={totals.units ? <Change current={totals.average_price} previous={previous?.average_price} /> : 'No sales'} />
+            <MetricCard label="Price impact" artwork={impactArt}
+              value={compactMoney.format(opportunity)} to={productRoute('/pricing')}
+              detail={<>
+                {totals.revenue > 0 && <span className={`metric-change ${opportunity < 0 ? 'decline' : ''}`}>{signedPercent.format(opportunity / totals.revenue)}</span>}
+                <span>at fixed volume</span>
+              </>} />
           </div>
 
           <div className="dashboard-grid">
-            <section className="dashboard-panel trend-panel" aria-labelledby="trend-heading">
-              <div className="dashboard-panel-header">
-                <div><h2 id="trend-heading">Revenue trend</h2><p>Actual sales and the recommended-price scenario</p></div>
-                <span className="panel-caption"><span /> Monthly</span>
-              </div>
-              <RevenueTrend key={overview.start_date + overview.end_date} months={overview.monthly} />
-            </section>
-
+            <RevenueTrend overview={overview} />
             <RegionalSales regions={overview.regions} />
 
             <section className="dashboard-panel buildup-panel" aria-labelledby="buildup-heading">
               <div className="dashboard-panel-header">
-                <div><h2 id="buildup-heading">Revenue build-up</h2><p>Price impact at the same sales volume</p></div>
-                <Link to="/simulation" className="metric-link" aria-label="Open revenue simulation"><ArrowUpRight size={15} /></Link>
+                <h2 id="buildup-heading"><Link to="/simulation">Revenue build-up <ArrowUpRight size={16} /></Link></h2>
               </div>
+              <p className="panel-note">Price impact at the same sales volume</p>
               <RevenueBuildUp totals={totals} />
             </section>
 
-            <ForecastPerformance comparison={comparison} pending={comparisonPending} />
+            <ForecastPerformance comparison={comparison} pending={comparisonPending} to={productRoute('/forecast')} />
           </div>
         </div>
       ) : <div className="dashboard-panel dashboard-message" role="status">Loading sales data…</div>}
@@ -289,7 +285,7 @@ export function ExecutiveDashboard() {
         </details>
       )}
 
-      <footer className="dashboard-footer"><Database size={13} /> Project sample sales data <span>·</span> USD</footer>
+      <footer className="dashboard-footer">Sample sales data · USD</footer>
     </div>
   );
 }

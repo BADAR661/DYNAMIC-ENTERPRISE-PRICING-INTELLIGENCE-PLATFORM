@@ -29,7 +29,7 @@ export function formatTimestamp(date: Date | null): string {
 
 export function ConnectionProvider({ children }: { children: React.ReactNode }) {
   const [isConnected, setIsConnected] = useState<boolean>(true);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(new Date());
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
 
   const markUpdated = useCallback(() => {

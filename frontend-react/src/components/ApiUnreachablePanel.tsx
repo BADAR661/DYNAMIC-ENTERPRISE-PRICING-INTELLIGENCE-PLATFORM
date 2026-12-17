@@ -9,7 +9,10 @@ interface ApiUnreachablePanelProps {
   retrying?: boolean;
 }
 
-const START_COMMAND = 'python -m uvicorn backend.main:app --port 8000';
+const localPort = import.meta.env.DEV && API_BASE_URL === '/api'
+  ? import.meta.env.LOCAL_API_PORT
+  : API_BASE_URL.match(/^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)\/?$/)?.[1];
+const START_COMMAND = `python -m uvicorn backend.main:app --host 127.0.0.1 --port ${localPort}`;
 
 export function ApiUnreachablePanel({
   onRetry,
@@ -43,12 +46,11 @@ export function ApiUnreachablePanel({
 
         <p className="mt-2 text-[14px] leading-[22px] text-ink">
           The dashboard could not connect to{' '}
-          <span className="font-mono text-[13px]">{API_BASE_URL}</span>, so
-          nothing on this page can be shown. Your data is not affected. Make
-          sure the backend is running, then try again.
+          <span className="font-mono text-[13px]">{API_BASE_URL}</span>.
+          Check that the backend is running on the configured port, then try again.
         </p>
 
-        <div className="mt-5 flex items-center justify-between gap-3 bg-page border border-border rounded px-3.5 py-2.5">
+        {localPort && <div className="api-retry-command mt-5 flex flex-wrap items-center justify-between gap-3 bg-page border border-border rounded px-3.5 py-2.5">
           <code className="font-mono text-[13px] text-ink select-all">
             {START_COMMAND}
           </code>
@@ -70,7 +72,7 @@ export function ApiUnreachablePanel({
               </>
             )}
           </button>
-        </div>
+        </div>}
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <button
@@ -95,9 +97,9 @@ export function ApiUnreachablePanel({
           </button>
         </div>
 
-        <p className="mt-5 text-[12px] leading-[16px] text-ink-3 tabular-nums">
+        {lastUpdated && <p className="mt-5 text-[12px] leading-[16px] text-ink-3 tabular-nums">
           Last successful update: {formatTimestamp(lastUpdated)}
-        </p>
+        </p>}
       </div>
     </section>
   );

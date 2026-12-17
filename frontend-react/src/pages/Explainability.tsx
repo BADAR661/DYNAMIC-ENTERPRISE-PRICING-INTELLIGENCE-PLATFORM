@@ -1,3 +1,4 @@
+import { ProductPicker } from '../components/Picker';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
 import { api, ApiHttpError, ApiUnreachableError } from '../api/client';
@@ -249,9 +250,6 @@ export function Explainability() {
     return (
       <div className="space-y-6">
         <header>
-          <h1 className="text-[24px] leading-[32px] font-semibold text-ink tracking-[-0.01em]">
-            Explainability
-          </h1>
           <p className="mt-1 text-[14px] leading-[20px] text-ink-2">
             See which inputs pushed a forecast up or down.
           </p>
@@ -288,18 +286,12 @@ export function Explainability() {
               Start from a product
             </label>
             <div className="flex items-center gap-2">
-              <select
+              <ProductPicker
                 id="exp-product"
+                products={products}
                 value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
-                className="flex-1 min-w-0 h-10 px-3 rounded bg-panel border border-input-border text-[13px] text-ink"
-              >
-                {products.map((p) => (
-                  <option key={p.product_id} value={p.product_id}>
-                    {p.product_id} - {p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedProductId}
+              />
               <button
                 type="button"
                 onClick={handleLoadProductValues}
@@ -314,12 +306,12 @@ export function Explainability() {
           <hr className="border-border" />
 
           {/* 13 numeric fields in a two-column grid */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 items-end">
             {FEATURE_KEYS.map((key) => (
               <div key={key}>
                 <label
                   htmlFor={`feat-${key}`}
-                  className="block font-mono text-[12px] text-ink-2 mb-1 truncate"
+                  className="block font-mono text-[12px] text-ink-2 mb-1 [overflow-wrap:anywhere]"
                   title={key}
                 >
                   {key}
