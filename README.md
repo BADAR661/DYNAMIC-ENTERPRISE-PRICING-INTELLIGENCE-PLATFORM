@@ -1,6 +1,6 @@
 # Enterprise Dynamic Pricing Intelligence Platform
 
-An end-to-end machine learning application for demand forecasting and dynamic pricing optimization. The platform combines a FastAPI service, Streamlit dashboard, XGBoost forecasting model, Redis caching, SQLAlchemy persistence, and explainable AI tooling.
+An end-to-end machine learning application for demand forecasting and dynamic pricing optimization. The platform combines a FastAPI service, Streamlit dashboard, XGBoost and PyTorch forecasting models, Redis caching, SQLAlchemy persistence, and explainable AI tooling.
 
 ## Architecture
 
@@ -13,12 +13,12 @@ Streamlit :8501  --->  FastAPI :8000  --->  SQLite database
                              +------------> Redis :6379
 ```
 
-The Docker Compose setup runs the dashboard, API, and Redis together. The trained model is included at `models/forecast_model.joblib`, while the local SQLite database and MLflow run history are generated at runtime and ignored by Git.
+The Docker Compose setup runs the dashboard, API, and Redis together. The XGBoost model is included at `models/forecast_model.joblib`; the optional deep-learning model is saved at `models/forecast_model_dl.pt`. XGBoost remains the default until another model is selected.
 
 ## Features
 
 - Product selection using original catalog names from `data/raw/products.csv`
-- Demand forecasting with an XGBoost model
+- Demand forecasting with XGBoost, a PyTorch neural network, or a 50/50 ensemble
 - Pricing optimization and revenue simulation
 - SHAP and LIME explainability endpoints
 - Redis-backed response caching with an in-memory fallback
@@ -92,6 +92,14 @@ For local API access, the dashboard defaults to `http://127.0.0.1:8000`. Set `AP
 - Raw catalog and source files are in `data/raw/`.
 - Processed feature data is in `data/processed/`.
 - The committed model is `models/forecast_model.joblib`.
+- Train the independent deep-learning model with:
+
+```powershell
+python backend/services/forecasting/train_model_dl.py
+```
+
+- `GET /forecast?product_id=...&model=...` accepts `xgboost`, `deep`, or `ensemble`; `POST /forecast` also accepts `model` in its request body, and the dashboard's selector uses the same options.
+- `GET /forecast/compare?category=...` compares recent actuals using MAE and WAPE. Omit `category` to compare across all categories.
 - To refresh the database from the catalog and processed data:
 
 ```powershell

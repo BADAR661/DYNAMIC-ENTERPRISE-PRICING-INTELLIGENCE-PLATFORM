@@ -823,7 +823,7 @@ elif page == "📈 Demand Forecasting":
 
     st.write(
         "Generate product-specific future demand using the "
-        "trained XGBoost forecasting model."
+        "selected forecasting model."
     )
 
     st.info(
@@ -835,6 +835,26 @@ elif page == "📈 Demand Forecasting":
     st.divider()
 
     products = get_products()
+
+    st.subheader("Choose a forecasting model")
+    st.caption(
+        "Select the model for this forecast. Deep Learning and Ensemble "
+        "require a trained deep-learning checkpoint."
+    )
+    model_label = st.selectbox(
+        "Forecasting Model",
+        [
+            "XGBoost",
+            "Deep Learning (MLP)",
+            "Ensemble (50/50)",
+        ],
+        key="forecasting_model",
+    )
+    model_name = {
+        "XGBoost": "xgboost",
+        "Deep Learning (MLP)": "deep",
+        "Ensemble (50/50)": "ensemble",
+    }[model_label]
 
     with st.form("forecast_form"):
 
@@ -876,9 +896,9 @@ elif page == "📈 Demand Forecasting":
                 """
                 **Forecasting Mode**
 
-                Product-specific historical data →  
-                Feature engineering →  
-                XGBoost →  
+                Product-specific historical data →<br>
+                Feature engineering →<br>
+                Selected model →<br>
                 Predicted demand
                 """
             )
@@ -903,10 +923,11 @@ elif page == "📈 Demand Forecasting":
         params = {
             "product_id": product_id,
             "days_ahead": int(days_ahead),
+            "model": model_name,
         }
 
         with st.spinner(
-            "Loading product data and running XGBoost..."
+            f"Loading product data and running {model_label}..."
         ):
 
             try:

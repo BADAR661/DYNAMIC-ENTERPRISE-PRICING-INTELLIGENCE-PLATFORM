@@ -1,9 +1,9 @@
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Literal
 
-import joblib
 import pandas as pd
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -15,8 +15,12 @@ from backend.database.models import (
     Product,
 )
 from backend.services.data_pipeline.feature_engineering import (
-    build_feature_vector,
     prepare_forecasting_dataset,
+)
+from backend.services.forecasting.model_registry import (
+    ModelUnavailableError,
+    ensure_model_files,
+    load_forecaster,
 )
 
 
@@ -33,11 +37,24 @@ MODEL_PATH = (
     / "forecast_model.joblib"
 )
 
+DL_MODEL_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "models"
+    / "forecast_model_dl.pt"
+)
+
 DATA_PATH = (
     Path(__file__).resolve().parents[2]
     / "data"
     / "processed"
     / "enriched_pricing_dataset.csv"
+)
+
+PRODUCTS_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "data"
+    / "raw"
+    / "products.csv"
 )
 
 HOLIDAYS_PATH = (
@@ -116,6 +133,11 @@ class ForecastRequest(BaseModel):
         default=0.0,
         ge=0,
         description="Current product price",
+    )
+
+    model: Literal["xgboost", "deep", "ensemble"] = Field(
+        default="xgboost",
+        description="Forecasting model to use",
     )
 
 
@@ -215,18 +237,16 @@ def create_forecast(
     request: ForecastRequest,
 ) -> dict[str, object]:
 
-    # ========================================================
-    # 1. CHECK MODEL
-    # ========================================================
-
-    if not MODEL_PATH.exists():
-
+    try:
+        ensure_model_files(
+            request.model,
+            MODEL_PATH,
+            DL_MODEL_PATH,
+        )
+    except ModelUnavailableError as error:
         return {
             "status": "model_not_trained",
-            "message": (
-                "Train the model first and save it to "
-                "models/forecast_model.joblib"
-            ),
+            "message": str(error),
         }
 
     # ========================================================
@@ -268,26 +288,10 @@ def create_forecast(
                 ),
             }
 
-        # ====================================================
-        # 4. LOAD MODEL
-        # ====================================================
-
-        artifact = joblib.load(
-            MODEL_PATH
-        )
-
-        model = artifact["model"]
-
-        feature_columns = artifact.get(
-            "features",
-            [
-                "previous_sales",
-                "day_of_week",
-                "month",
-                "is_holiday",
-                "price_trend",
-                "recommended_price_trend",
-            ],
+        forecaster = load_forecaster(
+            request.model,
+            MODEL_PATH,
+            DL_MODEL_PATH,
         )
 
         # ====================================================
@@ -331,30 +335,17 @@ def create_forecast(
             }
         )
 
-        # ====================================================
-        # 7. BUILD FEATURES
-        # ====================================================
-
-        features = [
-            build_feature_vector(
-                row,
-                feature_columns,
-            )
-        ]
-
-        # ====================================================
         # 8. PREDICT
         # ====================================================
 
         prediction = max(
             0.0,
             round(
-                float(
-                    model.predict(features)[0]
-                ),
+                forecaster.predict_row(row),
                 2,
             ),
         )
+        feature_values = forecaster.feature_values(row)
 
         # ====================================================
         # 9. RECOMMENDED PRICE
@@ -491,9 +482,10 @@ def create_forecast(
                     recommended_price,
                 )
 
-                mlflow.log_artifact(
-                    str(MODEL_PATH)
-                )
+                if request.model in {"xgboost", "ensemble"}:
+                    mlflow.log_artifact(str(MODEL_PATH))
+                if request.model in {"deep", "ensemble"}:
+                    mlflow.log_artifact(str(DL_MODEL_PATH))
 
         except Exception:
 
@@ -534,21 +526,12 @@ def create_forecast(
                 recommended_price,
 
             "source":
-                artifact.get(
-                    "model_type",
-                    "XGBoost",
-                ),
+                forecaster.name,
 
             "database_saved":
                 True,
 
-            "feature_values": {
-                name: float(value)
-                for name, value in zip(
-                    feature_columns,
-                    features[0],
-                )
-            },
+            "feature_values": feature_values,
         }
 
         # ====================================================
@@ -581,15 +564,19 @@ def create_forecast(
 def predict_forecast(
     product_id: str,
     days_ahead: int = 7,
+    model: Literal["xgboost", "deep", "ensemble"] = "xgboost",
 ) -> dict[str, object]:
 
-    if not MODEL_PATH.exists():
-
+    try:
+        ensure_model_files(
+            model,
+            MODEL_PATH,
+            DL_MODEL_PATH,
+        )
+    except ModelUnavailableError as error:
         return {
             "status": "model_not_trained",
-            "message": (
-                "Train the model first."
-            ),
+            "message": str(error),
         }
 
     if not DATA_PATH.exists():
@@ -656,43 +643,18 @@ def predict_forecast(
                 ),
             }
 
-        # ====================================================
-        # MODEL
-        # ====================================================
-
-        artifact = joblib.load(
-            MODEL_PATH
-        )
-
-        model = artifact["model"]
-
-        feature_columns = artifact.get(
-            "features",
-            [
-                "previous_sales",
-                "day_of_week",
-                "month",
-                "is_holiday",
-                "price_trend",
-                "recommended_price_trend",
-            ],
+        forecaster = load_forecaster(
+            model,
+            MODEL_PATH,
+            DL_MODEL_PATH,
         )
 
         row = product_data.iloc[0]
 
-        features = [
-            build_feature_vector(
-                row,
-                feature_columns,
-            )
-        ]
-
         prediction = max(
             0.0,
             round(
-                float(
-                    model.predict(features)[0]
-                ),
+                forecaster.predict_row(row),
                 2,
             ),
         )
@@ -728,21 +690,140 @@ def predict_forecast(
             "predicted_demand":
                 prediction,
 
-            "source":
-                artifact.get(
-                    "model_type",
-                    "XGBoost",
-                ),
-
-            "feature_values": {
-                name: float(value)
-                for name, value in zip(
-                    feature_columns,
-                    features[0],
-                )
-            },
+            "source": forecaster.name,
+            "feature_values": forecaster.feature_values(row),
         }
 
     finally:
 
         db.close()
+
+
+@router.get("/forecast/compare")
+def compare_forecasts(
+    category: str | None = None,
+    limit: int = Query(default=30, ge=1, le=500),
+) -> dict[str, object]:
+    if not DATA_PATH.exists():
+        return {
+            "status": "data_missing",
+            "message": "Processed dataset not found.",
+        }
+
+    if not HOLIDAYS_PATH.exists():
+        return {
+            "status": "data_missing",
+            "message": "Holiday dataset not found.",
+        }
+
+    if not PRODUCTS_PATH.exists():
+        return {
+            "status": "data_missing",
+            "message": "Product catalog not found.",
+        }
+
+    sales = pd.read_csv(DATA_PATH)
+    holidays = pd.read_csv(HOLIDAYS_PATH)
+    products = pd.read_csv(PRODUCTS_PATH)
+    prepared = prepare_forecasting_dataset(sales, holidays)
+    prepared = prepared.drop(columns=["category"], errors="ignore").merge(
+        products[["product_id", "category"]].drop_duplicates("product_id"),
+        on="product_id",
+        how="left",
+    )
+    if category is not None:
+        prepared = prepared[prepared["category"] == category]
+
+    if prepared.empty:
+        return {
+            "status": "no_data",
+            "message": "No actuals are available for this comparison.",
+        }
+
+    recent_actuals = prepared.sort_values("sale_date").tail(limit)
+    model_results: dict[str, object] = {}
+    available_models = {}
+    unavailable_models = {}
+
+    for model_name in ("xgboost", "deep"):
+        try:
+            available_models[model_name] = load_forecaster(
+                model_name,
+                MODEL_PATH,
+                DL_MODEL_PATH,
+            )
+        except ModelUnavailableError as error:
+            unavailable_models[model_name] = str(error)
+
+    if "xgboost" in available_models and "deep" in available_models:
+        available_models["ensemble"] = load_forecaster(
+            "ensemble",
+            MODEL_PATH,
+            DL_MODEL_PATH,
+        )
+    else:
+        unavailable_models["ensemble"] = (
+            "Both XGBoost and deep-learning checkpoints are required."
+        )
+
+    absolute_errors: dict[str, list[float]] = {
+        model_name: []
+        for model_name in available_models
+    }
+    predictions: list[dict[str, object]] = []
+
+    for _, row in recent_actuals.iterrows():
+        actual = float(row["target_sales"])
+        row_predictions: dict[str, float] = {}
+        for model_name, forecaster in available_models.items():
+            predicted = max(0.0, forecaster.predict_row(row))
+            row_predictions[model_name] = round(predicted, 2)
+            absolute_errors[model_name].append(abs(predicted - actual))
+
+        predictions.append(
+            {
+                "product_id": str(row["product_id"]),
+                "category": row["category"],
+                "sale_date": pd.Timestamp(row["sale_date"]).date().isoformat(),
+                "actual": actual,
+                "predictions": row_predictions,
+            }
+        )
+
+    actual_total = float(recent_actuals["target_sales"].abs().sum())
+    for model_name, errors in absolute_errors.items():
+        model_forecasts = [
+            item["predictions"][model_name]
+            for item in predictions
+        ]
+        model_results[model_name] = {
+            "mae": float(sum(errors) / len(errors)),
+            "wape": (
+                float(sum(errors) / actual_total)
+                if actual_total
+                else None
+            ),
+            "predictions": model_forecasts,
+        }
+
+    return {
+        "status": "success" if available_models else "model_not_trained",
+        "category": category,
+        "rows_evaluated": len(recent_actuals),
+        "models": model_results,
+        "unavailable_models": unavailable_models,
+        "predictions": predictions,
+    }
+
+
+@router.get("/forecast")
+def get_forecast(
+    product_id: str,
+    days_ahead: int = Query(default=7, ge=1, le=90),
+    model: Literal["xgboost", "deep", "ensemble"] = "xgboost",
+) -> dict[str, object]:
+    return predict_forecast(
+        product_id=product_id,
+        days_ahead=days_ahead,
+        model=model,
+    )

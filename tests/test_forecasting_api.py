@@ -1,5 +1,6 @@
 from pathlib import Path
 import joblib
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from backend.main import app
@@ -8,7 +9,12 @@ from backend.api import forecasting
 
 class DummyModel:
     def predict(self, X):
-        return [3.5]
+        return [3.5] * len(X)
+
+
+class BatchModel:
+    def predict(self, features):
+        return [2.0] * len(features)
 
 
 def test_forecast_endpoint_returns_prediction(tmp_path, monkeypatch):
@@ -38,3 +44,81 @@ def test_forecast_endpoint_returns_prediction(tmp_path, monkeypatch):
     payload = response.json()
     assert payload["predicted_demand"] == 3.5
     assert payload["product_id"] == "P001"
+
+
+def test_deep_forecast_reports_missing_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        forecasting,
+        "DL_MODEL_PATH",
+        tmp_path / "forecast_model_dl.pt",
+    )
+
+    response = TestClient(app).get(
+        "/forecast",
+        params={
+            "product_id": "P001",
+            "model": "deep",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "model_not_trained"
+    assert "train_model_dl.py" in response.json()["message"]
+
+
+def test_compare_endpoint_reports_metrics_for_recent_actuals(
+    tmp_path,
+    monkeypatch,
+):
+    sales_path = tmp_path / "sales.csv"
+    holidays_path = tmp_path / "holidays.csv"
+    products_path = tmp_path / "products.csv"
+    model_path = tmp_path / "forecast_model.joblib"
+    deep_path = tmp_path / "forecast_model_dl.pt"
+
+    rows = []
+    for product_id in ("P001", "P002"):
+        for day, quantity in enumerate((1, 3, 5), start=1):
+            rows.append(
+                {
+                    "product_id": product_id,
+                    "category": "Accessories",
+                    "sale_date": f"2025-01-0{day}",
+                    "quantity_sold": quantity,
+                    "selling_price": 10.0,
+                    "recommended_price": 10.0,
+                }
+            )
+    pd.DataFrame(rows).to_csv(sales_path, index=False)
+    pd.DataFrame({"date": []}).to_csv(holidays_path, index=False)
+    pd.DataFrame(
+        {
+            "product_id": ["P001", "P002"],
+            "category": ["Accessories", "Accessories"],
+        }
+    ).to_csv(products_path, index=False)
+    joblib.dump(
+        {
+            "model": BatchModel(),
+            "features": ["previous_sales"],
+        },
+        model_path,
+    )
+    monkeypatch.setattr(forecasting, "DATA_PATH", sales_path)
+    monkeypatch.setattr(forecasting, "HOLIDAYS_PATH", holidays_path)
+    monkeypatch.setattr(forecasting, "PRODUCTS_PATH", products_path)
+    monkeypatch.setattr(forecasting, "MODEL_PATH", model_path)
+    monkeypatch.setattr(forecasting, "DL_MODEL_PATH", deep_path)
+
+    response = TestClient(app).get(
+        "/forecast/compare",
+        params={"category": "Accessories", "limit": 2},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["rows_evaluated"] == 2
+    assert payload["models"]["xgboost"]["mae"] == 3.0
+    assert payload["models"]["xgboost"]["wape"] == 0.6
+    assert payload["predictions"][0]["category"] == "Accessories"
+    assert "deep" in payload["unavailable_models"]

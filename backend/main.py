@@ -1,5 +1,4 @@
 from fastapi import FastAPI
-
 from backend.config import settings
 from backend.api.health import router as health_router
 from backend.api.pricing import router as pricing_router

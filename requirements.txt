@@ -6,6 +6,8 @@ pandas
 numpy
 scikit-learn
 xgboost==2.1.4
+mlflow
+torch>=2.0
 joblib
 requests
 streamlit
