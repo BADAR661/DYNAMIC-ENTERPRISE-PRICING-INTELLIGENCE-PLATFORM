@@ -31,6 +31,8 @@ train_output.txt
 .pytest_cache/
 .coverage
 htmlcov/
+node_modules/
+dist/
 
 # Docker overrides
 docker-compose.override.yml

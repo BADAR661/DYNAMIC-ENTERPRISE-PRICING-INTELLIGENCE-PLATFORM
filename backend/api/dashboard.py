@@ -1,4 +1,8 @@
-from fastapi import APIRouter
+from datetime import date
+
+from fastapi import APIRouter, HTTPException, Query
+
+from backend.services.dashboard import load_overview
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -118,3 +122,21 @@ def get_alerts_summary() -> dict[str, object]:
             inventory_level=32,
         )
     }
+
+
+@router.get("/overview")
+def get_dashboard_overview(
+    months: int = Query(default=6, ge=1, le=12),
+    product_id: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict[str, object]:
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(422, "Provide both a start date and an end date.")
+    if start_date is not None and end_date is not None:
+        if not (0 <= (end_date - start_date).days < 366):
+            raise HTTPException(422, "Select a date range of up to 366 days.")
+    try:
+        return load_overview(months, product_id, start_date, end_date)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(503, "The sales dataset is unavailable.") from None

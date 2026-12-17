@@ -87,6 +87,50 @@ streamlit run frontend/app.py
 
 For local API access, the dashboard defaults to `http://127.0.0.1:8000`. Set `API_BASE_URL` when the API runs elsewhere.
 
+### React dashboard
+
+With the API running on port 8000, install the React dependencies and start Vite:
+
+```sh
+cd frontend-react
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. The overview uses historical sales and recommended
+prices from the project's sample dataset, with forecast error reported by the
+existing model comparison API. Set `PRICING_API_TARGET` to proxy to a different
+backend during development, or set `VITE_API_BASE_URL` at build time for a
+separately hosted API.
+
+On Windows, if port 8000 is unavailable, run the following from the project
+root after activating the Python environment.
+
+```powershell
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765 --reload
+```
+
+Keep the API running and start Vite in a second PowerShell window from the
+project root. Stop any existing Vite process for this folder before installing
+packages so Windows can replace the Rollup and esbuild binaries.
+
+```powershell
+Set-Location .\frontend-react
+$env:PRICING_API_TARGET = "http://127.0.0.1:8765"
+npm install
+if ($LASTEXITCODE -eq 0) { npm run dev }
+```
+
+The dashboard remembers the light or dark appearance on this device. Use
+the product menu to search by name or SKU. On a focused chart, use the
+arrow keys to inspect individual values. The overview compares the last 90
+catalog observations. The forecasting page shows the selected product's
+estimate separately from the comparison over the last 30 catalog observations.
+
+The Pakistan relief map uses [Natural Earth](https://www.naturalearthdata.com/)
+boundaries and [Mapzen terrain tiles](https://registry.opendata.aws/terrain-tiles/).
+The map and metric illustrations are bundled with the React app.
+
 ## Data and Model
 
 - Raw catalog and source files are in `data/raw/`.
