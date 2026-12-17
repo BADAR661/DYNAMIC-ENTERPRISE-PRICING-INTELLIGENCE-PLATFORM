@@ -1,0 +1,77 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Exact Carbon-Copy Clean White & Indigo Palette */
+  --bg-page: 255 255 255;        /* #FFFFFF */
+  --bg-sidebar: 83 70 224;       /* #5346E0 */
+  --bg-panel: 255 255 255;       /* #FFFFFF */
+  --bg-elevated: 249 250 251;    /* #F9FAFB */
+  --border-hairline: 229 231 235;/* #E5E7EB */
+  --border-input: 209 213 219;   /* #D1D5DB */
+  --gridline: 241 245 249;       /* #F1F5F9 */
+  --skeleton: 243 244 246;       /* #F3F4F6 */
+  --bar-muted: 209 213 219;      /* #D1D5DB */
+  --text-ink: 31 41 55;          /* #1F2937 */
+  --text-ink-2: 107 114 128;     /* #6B7280 */
+  --text-ink-3: 156 163 175;     /* #9CA3AF */
+  --accent: 83 70 224;           /* #5346E0 */
+  --chart-blue: 78 122 199;      /* #4E7AC7 */
+  --chart-green: 82 189 125;     /* #52BD7D */
+  --positive: 22 163 74;
+  --warning: 217 119 6;
+  --danger: 220 38 38;
+}
+
+.dark {
+  --bg-page: 11 13 20;           /* #0B0D14 */
+  --bg-sidebar: 49 46 129;       /* #312E81 */
+  --bg-panel: 19 22 32;          /* #131620 */
+  --bg-elevated: 26 30 44;       /* #1A1E2C */
+  --border-hairline: 35 40 58;   /* #23283A */
+  --border-input: 48 55 78;      /* #30374E */
+  --gridline: 35 40 58;          /* #23283A */
+  --skeleton: 30 34 48;          /* #1E2230 */
+  --bar-muted: 71 85 105;        /* #475569 */
+  --text-ink: 248 250 252;       /* #F8FAFC */
+  --text-ink-2: 148 163 184;     /* #94A3B8 */
+  --text-ink-3: 100 116 139;     /* #64748B */
+  --accent: 109 99 255;          /* #6D63FF */
+  --chart-blue: 96 165 250;      /* #60A5FA */
+  --chart-green: 52 211 153;     /* #34D399 */
+  --positive: 52 211 153;
+  --warning: 251 191 36;
+  --danger: 248 113 113;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont,
+      'Segoe UI', Roboto, sans-serif;
+    background-color: rgb(var(--bg-page));
+    color: rgb(var(--text-ink));
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  *:focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.caption-tracking {
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
