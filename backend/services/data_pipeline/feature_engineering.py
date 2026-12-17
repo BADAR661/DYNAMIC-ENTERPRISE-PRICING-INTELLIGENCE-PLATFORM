@@ -6,6 +6,7 @@ from transactional date columns.
 """
 
 import math
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -19,13 +20,70 @@ def prepare_forecasting_dataset(
     price_column: str = "selling_price",
     recommended_price_column: str = "recommended_price",
 ) -> pd.DataFrame:
-    """Prepare a forecasting-ready dataset with lag, calendar, holiday, and price-trend features."""
+    """Prepare daily demand rows with calendar, lag, holiday, and price features."""
     feature_dataframe = sales_dataframe.copy()
 
     if date_column not in feature_dataframe.columns:
         raise KeyError(f"Column '{date_column}' does not exist in the DataFrame.")
 
     feature_dataframe[date_column] = pd.to_datetime(feature_dataframe[date_column], errors="coerce")
+    feature_dataframe = feature_dataframe.dropna(
+        subset=["product_id", date_column]
+    )
+
+    aggregation = {
+        column: "last"
+        for column in feature_dataframe.columns
+        if column not in {"product_id", date_column}
+    }
+    aggregation[quantity_column] = "sum"
+    feature_dataframe = (
+        feature_dataframe.groupby(
+            ["product_id", date_column],
+            as_index=False,
+            sort=False,
+        )
+        .agg(aggregation)
+    )
+
+    daily_frames = []
+    for product_id, product_rows in feature_dataframe.groupby(
+        "product_id",
+        sort=False,
+    ):
+        product_rows = product_rows.sort_values(date_column).set_index(date_column)
+        daily_index = pd.date_range(
+            product_rows.index.min(),
+            product_rows.index.max(),
+            freq="D",
+        )
+        product_rows = product_rows.reindex(daily_index)
+        product_rows.index.name = date_column
+        product_rows["product_id"] = product_id
+        product_rows[quantity_column] = product_rows[quantity_column].fillna(0)
+
+        for column in (price_column, recommended_price_column):
+            product_rows[column] = (
+                product_rows[column].ffill().bfill().fillna(0)
+            )
+
+        other_columns = [
+            column
+            for column in product_rows.columns
+            if column not in {
+                "product_id",
+                quantity_column,
+                price_column,
+                recommended_price_column,
+            }
+        ]
+        for column in other_columns:
+            product_rows[column] = product_rows[column].ffill().bfill()
+
+        daily_frames.append(product_rows.reset_index())
+
+    if daily_frames:
+        feature_dataframe = pd.concat(daily_frames, ignore_index=True)
     feature_dataframe = feature_dataframe.sort_values(["product_id", date_column]).reset_index(drop=True)
 
     feature_dataframe["previous_sales"] = feature_dataframe.groupby("product_id")[quantity_column].shift(1).fillna(0)
@@ -43,14 +101,59 @@ def prepare_forecasting_dataset(
     feature_dataframe["is_holiday"] = 0
 
     if not holidays_dataframe.empty:
-        holiday_dates = pd.to_datetime(holidays_dataframe.iloc[:, 0], errors="coerce").dropna().dt.normalize()
+        holiday_date_column = next(
+            (
+                column
+                for column in ("holiday_date", "date")
+                if column in holidays_dataframe.columns
+            ),
+            holidays_dataframe.columns[0],
+        )
+        holiday_dates = pd.to_datetime(
+            holidays_dataframe[holiday_date_column],
+            errors="coerce",
+        ).dropna().dt.normalize()
         feature_dataframe["is_holiday"] = feature_dataframe[date_column].dt.normalize().isin(holiday_dates).astype(int)
 
     feature_dataframe["price_trend"] = feature_dataframe.groupby("product_id")[price_column].pct_change().fillna(0)
     feature_dataframe["recommended_price_trend"] = feature_dataframe.groupby("product_id")[recommended_price_column].pct_change().fillna(0)
-    feature_dataframe["target_sales"] = feature_dataframe.groupby("product_id")[quantity_column].shift(-1)
+    feature_dataframe["target_sales"] = feature_dataframe[quantity_column]
 
-    return feature_dataframe.dropna(subset=["previous_sales", "target_sales"]).reset_index(drop=True)
+    return feature_dataframe.reset_index(drop=True)
+
+
+def build_future_forecast_row(
+    forecast_date: date,
+    previous_sales: float,
+    lag_7_sales: float,
+    holiday_dates: set[date],
+) -> pd.Series:
+    """Build model features for a future calendar day with prices held constant."""
+    timestamp = pd.Timestamp(forecast_date)
+    day_of_week = int(timestamp.dayofweek)
+    month = int(timestamp.month)
+    week_of_year = int(timestamp.isocalendar().week)
+
+    return pd.Series(
+        {
+            "sale_date": timestamp,
+            "previous_sales": previous_sales,
+            "lag_7_sales": lag_7_sales,
+            "day_of_week": day_of_week,
+            "month": month,
+            "week_of_year": week_of_year,
+            "day_of_year": int(timestamp.dayofyear),
+            "day_of_week_sin": math.sin(2 * math.pi * day_of_week / 7),
+            "day_of_week_cos": math.cos(2 * math.pi * day_of_week / 7),
+            "month_sin": math.sin(2 * math.pi * month / 12),
+            "month_cos": math.cos(2 * math.pi * month / 12),
+            "week_of_year_sin": math.sin(2 * math.pi * week_of_year / 52),
+            "week_of_year_cos": math.cos(2 * math.pi * week_of_year / 52),
+            "is_holiday": int(forecast_date in holiday_dates),
+            "price_trend": 0.0,
+            "recommended_price_trend": 0.0,
+        }
+    )
 
 
 def build_feature_vector(row: pd.Series, feature_columns: list[str]) -> list[float]:

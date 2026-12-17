@@ -15,6 +15,7 @@ from backend.database.models import (
     Product,
 )
 from backend.services.data_pipeline.feature_engineering import (
+    build_future_forecast_row,
     prepare_forecasting_dataset,
 )
 from backend.services.forecasting.model_registry import (
@@ -563,7 +564,7 @@ def create_forecast(
 @router.post("/predict")
 def predict_forecast(
     product_id: str,
-    days_ahead: int = 7,
+    days_ahead: int = Query(default=7, ge=1, le=90),
     model: Literal["xgboost", "deep", "ensemble"] = "xgboost",
 ) -> dict[str, object]:
 
@@ -592,24 +593,26 @@ def predict_forecast(
     # LOAD DATA
     # ========================================================
 
-    sales = pd.read_csv(
-        DATA_PATH
+    sales = pd.read_csv(DATA_PATH)
+    sales["sale_date"] = pd.to_datetime(
+        sales["sale_date"],
+        errors="coerce",
     )
+    sales = sales.dropna(subset=["sale_date"])
+    sales = sales[sales["sale_date"].dt.date <= date.today()]
 
-    holidays = pd.read_csv(
-        HOLIDAYS_PATH
-    )
+    holidays = pd.read_csv(HOLIDAYS_PATH)
 
     prepared = prepare_forecasting_dataset(
         sales,
         holidays,
     )
 
-    product_data = prepared[
+    product_history = prepared[
         prepared["product_id"] == product_id
-    ].tail(1)
+    ].sort_values("sale_date")
 
-    if product_data.empty:
+    if product_history.empty:
 
         return {
             "status": "no_data",
@@ -649,20 +652,58 @@ def predict_forecast(
             DL_MODEL_PATH,
         )
 
-        row = product_data.iloc[0]
-
-        prediction = max(
-            0.0,
-            round(
-                forecaster.predict_row(row),
-                2,
+        today = date.today()
+        forecast_date = today + timedelta(days=days_ahead)
+        holiday_date_column = next(
+            (
+                column
+                for column in ("holiday_date", "date")
+                if column in holidays.columns
             ),
+            holidays.columns[0],
+        )
+        holiday_dates = set(
+            pd.to_datetime(
+                holidays[holiday_date_column],
+                errors="coerce",
+            )
+            .dropna()
+            .dt.date
         )
 
-        forecast_date = (
-            date.today()
-            + timedelta(days=days_ahead)
-        )
+        demand_history = product_history["quantity_sold"].astype(float).tolist()
+        last_observed_date = pd.Timestamp(
+            product_history.iloc[-1]["sale_date"]
+        ).date()
+        current_date = last_observed_date
+        steps_to_forecast = (forecast_date - current_date).days
+        if steps_to_forecast < 1:
+            raise ValueError("Forecast date must follow the latest sales date.")
+
+        row = product_history.iloc[-1].copy()
+        prediction = 0.0
+        horizon_demand = 0.0
+
+        for _ in range(steps_to_forecast):
+            target_date = current_date + timedelta(days=1)
+            row = build_future_forecast_row(
+                forecast_date=target_date,
+                previous_sales=demand_history[-1] if demand_history else 0.0,
+                lag_7_sales=(
+                    demand_history[-7]
+                    if len(demand_history) >= 7
+                    else 0.0
+                ),
+                holiday_dates=holiday_dates,
+            )
+            prediction = max(
+                0.0,
+                round(forecaster.predict_row(row), 2),
+            )
+            demand_history.append(prediction)
+            if target_date > today:
+                horizon_demand += prediction
+            current_date = target_date
 
         return {
 
@@ -687,8 +728,14 @@ def predict_forecast(
             "forecast_date":
                 forecast_date.isoformat(),
 
+            "last_observed_date":
+                last_observed_date.isoformat(),
+
             "predicted_demand":
                 prediction,
+
+            "horizon_demand":
+                round(horizon_demand, 2),
 
             "source": forecaster.name,
             "feature_values": forecaster.feature_values(row),

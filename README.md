@@ -143,6 +143,7 @@ python backend/services/forecasting/train_model_dl.py
 ```
 
 - `GET /forecast?product_id=...&model=...` accepts `xgboost`, `deep`, or `ensemble`; `POST /forecast` also accepts `model` in its request body, and the dashboard's selector uses the same options.
+- Forecast horizons are generated one day at a time from the latest observed daily sales. Missing days within the historical date range are treated as zero sales, future prices are held constant, and each predicted day feeds the next day's lag features. The response includes demand for the final day and cumulative predicted units across the selected horizon.
 - `GET /forecast/compare?category=...` compares recent actuals using MAE and WAPE. Omit `category` to compare across all categories.
 - To refresh the database from the catalog and processed data:
 

@@ -404,13 +404,22 @@ export function DemandForecasting() {
                 {forecast?.category ?? selectedProduct?.category ?? '—'} -{' '}
                 {activeModel.label}
               </p>
+              <p className="mt-1 text-[11px] text-ink-2">
+                Historical data through {formatShortDate(forecast?.last_observed_date)}
+              </p>
             </div>
 
             <div className="mt-5 py-4 border-y border-border grid grid-cols-2 sm:grid-cols-4 gap-4 sm:divide-x divide-border">
               <div>
-                <div className="text-[12px] text-ink-2">Predicted demand</div>
+                <div className="text-[12px] text-ink-2">
+                  Expected units over {forecast?.days_ahead ?? horizonDays}{' '}
+                  {(forecast?.days_ahead ?? horizonDays) === 1 ? 'day' : 'days'}
+                </div>
                 <div className="mt-1 text-[28px] leading-[32px] font-semibold tracking-[-0.02em] text-accent tabular-nums">
-                  {forecast?.predicted_demand == null ? '—' : `${forecast.predicted_demand} units`}
+                  {forecast?.horizon_demand == null ? '—' : `${forecast.horizon_demand} units`}
+                </div>
+                <div className="mt-1 text-[11px] text-ink-2">
+                  Final day: {forecast?.predicted_demand == null ? '—' : `${forecast.predicted_demand} units`}
                 </div>
               </div>
               <div className="sm:pl-4">

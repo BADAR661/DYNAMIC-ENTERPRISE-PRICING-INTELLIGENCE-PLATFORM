@@ -133,7 +133,9 @@ export interface ForecastResponse {
   current_price?: number;
   days_ahead?: number;
   forecast_date?: string;
+  last_observed_date?: string;
   predicted_demand?: number;
+  horizon_demand?: number;
   recommended_price?: number;
   source?: string;
   database_saved?: boolean;

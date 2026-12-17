@@ -1,4 +1,6 @@
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 import joblib
 import pandas as pd
 from fastapi.testclient import TestClient
@@ -15,6 +17,88 @@ class DummyModel:
 class BatchModel:
     def predict(self, features):
         return [2.0] * len(features)
+
+
+def test_forecast_endpoint_uses_each_future_day_and_recursive_demand(
+    tmp_path,
+    monkeypatch,
+):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2025, 1, 1)
+
+    class DaySensitiveForecaster:
+        name = "test"
+
+        def predict_row(self, row):
+            return float(row["day_of_week"] + row["previous_sales"])
+
+        def feature_values(self, row):
+            return {
+                "day_of_week": float(row["day_of_week"]),
+                "previous_sales": float(row["previous_sales"]),
+            }
+
+    class FakeSession:
+        def scalar(self, _query):
+            return SimpleNamespace(
+                product_id="P001",
+                name="Test product",
+                category="Test",
+                current_price=10.0,
+            )
+
+        def close(self):
+            pass
+
+    sales_path = tmp_path / "sales.csv"
+    holidays_path = tmp_path / "holidays.csv"
+    pd.DataFrame(
+        [
+            {
+                "product_id": "P001",
+                "sale_date": "2025-01-01",
+                "quantity_sold": 5,
+                "selling_price": 10.0,
+                "recommended_price": 10.0,
+            }
+        ]
+    ).to_csv(sales_path, index=False)
+    pd.DataFrame(
+        {
+            "holiday_name": ["Test holiday"],
+            "holiday_date": ["2025-01-02"],
+        }
+    ).to_csv(holidays_path, index=False)
+
+    monkeypatch.setattr(forecasting, "date", FixedDate)
+    monkeypatch.setattr(forecasting, "DATA_PATH", sales_path)
+    monkeypatch.setattr(forecasting, "HOLIDAYS_PATH", holidays_path)
+    monkeypatch.setattr(forecasting, "ensure_model_files", lambda *args: None)
+    monkeypatch.setattr(
+        forecasting,
+        "load_forecaster",
+        lambda *args: DaySensitiveForecaster(),
+    )
+    monkeypatch.setattr(forecasting, "SessionLocal", FakeSession)
+
+    client = TestClient(app)
+    one_day = client.get(
+        "/forecast",
+        params={"product_id": "P001", "days_ahead": 1},
+    ).json()
+    two_days = client.get(
+        "/forecast",
+        params={"product_id": "P001", "days_ahead": 2},
+    ).json()
+
+    assert one_day["forecast_date"] == "2025-01-02"
+    assert two_days["forecast_date"] == "2025-01-03"
+    assert two_days["last_observed_date"] == "2025-01-01"
+    assert one_day["predicted_demand"] != two_days["predicted_demand"]
+    assert two_days["horizon_demand"] > one_day["horizon_demand"]
+    assert two_days["feature_values"]["previous_sales"] == one_day["predicted_demand"]
 
 
 def test_forecast_endpoint_returns_prediction(tmp_path, monkeypatch):
