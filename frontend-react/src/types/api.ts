@@ -1,3 +1,31 @@
+export interface SalesTotals {
+  units: number;
+  revenue: number;
+  average_price: number;
+  cost: number;
+  recommended_revenue: number;
+}
+
+export interface MonthlySales extends SalesTotals {
+  month: string;
+  weekly_revenue: number[];
+}
+
+export interface RegionalSales extends SalesTotals {
+  city: string;
+}
+
+export interface DashboardOverviewResponse {
+  start_date: string;
+  end_date: string;
+  first_sale_date: string;
+  last_sale_date: string;
+  totals: SalesTotals;
+  previous: SalesTotals | null;
+  monthly: MonthlySales[];
+  regions: RegionalSales[];
+}
+
 export interface DashboardAlert {
   type: string;
   severity: 'low' | 'medium' | 'high' | string;

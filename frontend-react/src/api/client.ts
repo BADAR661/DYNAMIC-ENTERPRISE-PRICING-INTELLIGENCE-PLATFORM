@@ -1,5 +1,6 @@
 import type {
   DashboardAlertsResponse,
+  DashboardOverviewResponse,
   DashboardSummaryResponse,
   ExplainabilityFeaturesRequest,
   ForecastCompareResponse,
@@ -18,7 +19,7 @@ import type {
 } from '../types/api';
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+  import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000');
 
 export class ApiUnreachableError extends Error {
   constructor(message = `Could not connect to ${API_BASE_URL}`) {
@@ -89,6 +90,16 @@ async function request<T>(
 export const api = {
   getHealth: () => request<HealthResponse>('/health', {}, 4000),
   getRedisHealth: () => request<RedisHealthResponse>('/health/redis', {}, 4000),
+
+  getDashboardOverview: (months: number, productId: string, dates?: { start: string; end: string }) => {
+    const params = new URLSearchParams({ months: String(months) });
+    if (productId) params.set('product_id', productId);
+    if (dates) {
+      params.set('start_date', dates.start);
+      params.set('end_date', dates.end);
+    }
+    return request<DashboardOverviewResponse>(`/dashboard/overview?${params}`);
+  },
 
   getDashboardSummary: () =>
     request<DashboardSummaryResponse>('/dashboard/summary'),

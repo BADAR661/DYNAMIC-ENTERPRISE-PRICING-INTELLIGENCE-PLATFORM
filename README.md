@@ -87,6 +87,22 @@ streamlit run frontend/app.py
 
 For local API access, the dashboard defaults to `http://127.0.0.1:8000`. Set `API_BASE_URL` when the API runs elsewhere.
 
+### React dashboard
+
+With the API running on port 8000, install the React dependencies and start Vite:
+
+```sh
+cd frontend-react
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. The overview uses historical sales and recommended
+prices from the project's sample dataset, with forecast error reported by the
+existing model comparison API. Set `PRICING_API_TARGET` to proxy to a different
+backend during development, or set `VITE_API_BASE_URL` at build time for a
+separately hosted API.
+
 ## Data and Model
 
 - Raw catalog and source files are in `data/raw/`.
